@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block contenido %}
+<h1>Perfil</h1>
+<p>Única fuente de verdad: la IA no afirma nada que no esté aquí o en el CV maestro.</p>
+{% if guardado %}<p class="ok">Perfil válido y guardado.</p>{% endif %}
+{% if errores %}
+<ul class="error">{% for e in errores %}<li>{{ e }}</li>{% endfor %}</ul>
+{% endif %}
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <textarea name="yaml" spellcheck="false">{{ texto }}</textarea>
+  <p><button type="submit">Validar y guardar</button></p>
+</form>
+{% endblock %}

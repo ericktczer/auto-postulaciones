@@ -1,0 +1,4 @@
+flask
+pydantic
+pyyaml
+pytest
