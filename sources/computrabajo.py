@@ -3,17 +3,20 @@
 El parseo es puro (HTML -> modelos) y se prueba con fixtures reales saneados. La red/navegador
 se inyecta como `obtener_html`, así que importar este módulo no abre nada.
 
-Selectores verificados contra HTML real (tests/fixtures/computrabajo):
+Verificado contra HTML real (tests/fixtures/computrabajo):
   - Resultados: `div.box_grid` > `article.box_offer#<id>`.
-  - Detalle (panel de la página de resultados): `div.description_offer`.
-Sin verificar: que la página de detalle independiente (URL de la oferta) use el mismo bloque.
+  - Detalle en el panel de resultados: `div.description_offer`.
+  - Detalle en la página de la oferta (la que visita `scan`): JSON-LD `JobPosting`; no trae
+    modalidad, así que queda en None en lugar de adivinarse.
 Si falta algo esencial se lanza `SelectorRoto` en lugar de devolver datos a medias.
 """
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from collections.abc import Callable
+from datetime import datetime
 
 from bs4 import BeautifulSoup, Tag
 
@@ -72,7 +75,9 @@ def parsear_resultados(html: str) -> list[JobCard]:
         identificador = articulo.get("id")
         if enlace is None or not enlace.get("href") or not identificador:
             raise SelectorRoto("resultados: tarjeta sin enlace o id")
-        ubicacion = articulo.select_one("p.fs16 > span.mr10")
+        # Segundo <p> directo: el primero es la empresa (y su calificación también usa span.mr10).
+        parrafos = articulo.find_all("p", recursive=False)
+        ubicacion = parrafos[1].select_one("span.mr10") if len(parrafos) > 1 else None
         publicada = articulo.select_one("p.fc_aux")
         tarjetas.append(
             JobCard(
@@ -97,23 +102,24 @@ def _salario_mensual(texto: str) -> int | None:
     return int(float(cifra.group(1).replace(",", ""))) if cifra else None
 
 
-def parsear_detalle(html: str, tarjeta: JobCard) -> JobPosting:
-    """Completa una tarjeta con el detalle (descripción, salario, modalidad)."""
-    sopa = BeautifulSoup(html, "lxml")
-    bloque = sopa.select_one("div.description_offer")
-    cuerpo = bloque.select_one("[data-testid=offer-description]") if bloque else None
-    if bloque is None or cuerpo is None:
-        raise SelectorRoto("detalle: no se encontró description_offer / offer-description")
-
-    for salto in cuerpo.find_all("br"):
+def _texto_con_saltos(html_o_nodo) -> str:
+    """HTML con <br> -> líneas de texto limpias (el contenido del portal nunca se interpreta)."""
+    nodo = BeautifulSoup(html_o_nodo, "lxml") if isinstance(html_o_nodo, str) else html_o_nodo
+    for salto in nodo.find_all("br"):
         salto.replace_with("\n")
-    lineas = [" ".join(linea.split()) for linea in cuerpo.get_text().splitlines()]
-    descripcion = "\n".join(linea for linea in lineas if linea)
+    lineas = [" ".join(linea.split()) for linea in nodo.get_text().splitlines()]
+    return "\n".join(linea for linea in lineas if linea)
 
+
+def _detalle_panel(bloque: Tag, tarjeta: JobCard) -> JobPosting | None:
+    """Panel de detalle dentro de la página de resultados (`div.description_offer`)."""
+    cuerpo = bloque.select_one("[data-testid=offer-description]")
+    if cuerpo is None:
+        return None
+    descripcion = _texto_con_saltos(cuerpo)
     requisitos = [_texto(li) for li in bloque.select("ul li")]
     if requisitos:
         descripcion += "\n\nRequerimientos:\n" + "\n".join(f"- {r}" for r in requisitos)
-
     resumen = {
         icono: _texto(parrafo.parent)
         for parrafo in bloque.select("p.dFlex > span.icon")
@@ -127,6 +133,50 @@ def parsear_detalle(html: str, tarjeta: JobCard) -> JobPosting:
         salario_mxn_mensual=_salario_mensual(resumen.get("i_money", "")),
         modalidad=_slug(modalidad) if modalidad else None,
     )
+
+
+def _json_ld_empleo(sopa: BeautifulSoup) -> dict | None:
+    """El `JobPosting` de schema.org que la página independiente incluye en su JSON-LD."""
+    for guion in sopa.select('script[type="application/ld+json"]'):
+        try:
+            datos = json.loads(guion.string or "")
+        except ValueError:
+            continue
+        candidatos = datos.get("@graph", [datos]) if isinstance(datos, dict) else datos
+        for elemento in candidatos:
+            if isinstance(elemento, dict) and elemento.get("@type") == "JobPosting":
+                return elemento
+    return None
+
+
+def _detalle_json_ld(sopa: BeautifulSoup, tarjeta: JobCard) -> JobPosting | None:
+    """Página independiente de la oferta. No informa modalidad: se deja en None."""
+    empleo = _json_ld_empleo(sopa)
+    if empleo is None or not empleo.get("description"):
+        return None
+    sueldo = (empleo.get("baseSalary") or {}).get("value") or {}
+    mensual = isinstance(sueldo.get("value"), int | float) and sueldo.get("unitText") == "MONTH"
+    try:
+        publicada = datetime.fromisoformat(empleo["datePosted"]) if empleo.get("datePosted") else None
+    except ValueError:
+        publicada = None
+    return JobPosting(
+        **tarjeta.model_dump(),
+        descripcion=_texto_con_saltos(str(empleo["description"])),
+        salario_mxn_mensual=int(sueldo["value"]) if mensual else None,
+        publicada=publicada,
+        externa=empleo.get("directApply") is False,
+    )
+
+
+def parsear_detalle(html: str, tarjeta: JobCard) -> JobPosting:
+    """Completa una tarjeta con el detalle, desde el panel o desde la página independiente."""
+    sopa = BeautifulSoup(html, "lxml")
+    bloque = sopa.select_one("div.description_offer")
+    oferta = _detalle_panel(bloque, tarjeta) if bloque else _detalle_json_ld(sopa, tarjeta)
+    if oferta is None:
+        raise SelectorRoto("detalle: sin description_offer ni JobPosting JSON-LD")
+    return oferta
 
 
 @registrar

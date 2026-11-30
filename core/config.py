@@ -27,6 +27,8 @@ class Settings:
     perfil_path: Path = RAIZ / "perfil" / "perfil.yaml"
     modelo_claude: str = "claude-sonnet-5-5"
     umbral_auto: int = 75
+    umbral_materiales: int = 60  # puntaje mínimo para gastar llamadas en CV y carta
+    materiales_dir: Path = RAIZ / "data" / "materiales"
     host: str = "127.0.0.1"
     port: int = 5000
     limites_diarios: dict[str, int] = field(default_factory=lambda: dict(LIMITES_DIARIOS_DEFECTO))
@@ -46,5 +48,6 @@ def cargar_settings(env: dict[str, str] | None = None) -> Settings:
         perfil_path=Path(e["POSTULA_PERFIL"]) if e.get("POSTULA_PERFIL") else Settings.perfil_path,
         modelo_claude=e.get("POSTULA_MODELO", Settings.modelo_claude),
         umbral_auto=int(e.get("POSTULA_UMBRAL", Settings.umbral_auto)),
+        umbral_materiales=int(e.get("POSTULA_UMBRAL_MATERIALES", Settings.umbral_materiales)),
         port=int(e.get("POSTULA_PORT", Settings.port)),
     )

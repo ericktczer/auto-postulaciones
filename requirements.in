@@ -4,3 +4,5 @@ pyyaml
 pytest
 beautifulsoup4
 lxml
+anthropic
+python-docx

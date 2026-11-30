@@ -11,7 +11,13 @@ Indeed, Computrabajo, OCC y LinkedIn prohíben o restringen la automatización e
 
 ## Estado
 
-**Fase 1 (Base) completa:** config, modelos, perfil validado, SQLite, interfaz `JobSource` y panel mínimo. Aún no hay portales ni scoring.
+**Fase 1 (Base) completa:** config, modelos, perfil validado, SQLite, interfaz `JobSource` y panel mínimo.
+
+**Fase 2 (lectura de Computrabajo MX) completa, solo contra fixtures:** `sources/computrabajo.py` (parseo de resultados y detalle) y `core/pipeline.py` (`scan_only`). Aún no hay obtención de HTML en vivo ni envío.
+
+**Fase 3 (scoring) completa, probada con un modelo simulado:** gates deterministas (`scoring/gates.py`), guard anti-injection (`ai/guard.py`), puntaje con Claude por rúbrica (`scoring/scorer.py`, `ai/`) y `ejecutar_scoring` en `core/pipeline.py`. Al modelo solo se envía una lista blanca de campos del perfil (nunca nombre, contacto, CV ni salario). Prueba en vivo opcional: `POSTULA_PRUEBA_EN_VIVO=1` (usa la API y cuesta).
+
+**Fase 4 (materiales) completa, probada con modelos simulados:** `docs_gen/` genera CV y carta por oferta (DOCX) con auditoría factual en dos capas: un revisor LLM que no ve la oferta y una capa de código que elimina cifras y nombres propios que el perfil no respalda. Falla cerrado. Los archivos van a `data/materiales/` (ignorado por git; contiene tus datos).
 
 ## Uso
 

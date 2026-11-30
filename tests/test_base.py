@@ -150,7 +150,7 @@ def test_jobsource_protocolo_y_registro():
 
 def test_ningun_import_abre_navegador():
     codigo = (
-        "import sys, core.config, core.db, core.models, core.profile, sources.base, sources.computrabajo, core.pipeline, app.server;"
+        "import sys, core.config, core.db, core.models, core.profile, sources.base, sources.computrabajo, core.pipeline, docs_gen.generador, docs_gen.render, app.server;"
         "malos = [m for m in sys.modules if m.split('.')[0] in ('selenium','undetected_chromedriver')];"
         "assert not malos, malos"
     )

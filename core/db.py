@@ -23,8 +23,10 @@ CREATE TABLE IF NOT EXISTS jobs (
     salario_mxn_mensual INTEGER,
     modalidad TEXT,
     publicada_texto TEXT,
+    publicada TEXT,
     puntaje INTEGER,
     razon TEXT,
+    puntaje_detalle TEXT,
     estado TEXT NOT NULL DEFAULT 'nueva',
     creada TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -44,6 +46,7 @@ CREATE TABLE IF NOT EXISTS materials (
     cv_path TEXT,
     carta TEXT,
     respuestas TEXT,
+    auditoria TEXT,
     creada TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS events (
@@ -107,15 +110,38 @@ class DB:
             cur = c.execute(
                 "INSERT OR IGNORE INTO jobs (dedupe_key, dedupe_hash, portal, job_id, titulo,"
                 " empresa, url, ubicacion, descripcion, salario_mxn_mensual, modalidad,"
-                " publicada_texto) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                " publicada_texto, publicada) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (dedupe_key(card.portal, card.job_id), dedupe_hash(card.titulo, card.empresa),
                  card.portal, card.job_id, card.titulo, card.empresa, card.url, card.ubicacion,
                  descripcion or (posting.descripcion if posting else ""),
                  posting.salario_mxn_mensual if posting else None,
-                 posting.modalidad if posting else None, card.publicada_texto),
+                 posting.modalidad if posting else None, card.publicada_texto,
+                 posting.publicada.isoformat() if posting and posting.publicada else None),
             )
             c.commit()
             return cur.rowcount == 1
+
+    def cambiar_estado(self, id_interno: int, estado: str) -> None:
+        self._ejecutar("UPDATE jobs SET estado = ? WHERE id = ?", (estado, id_interno))
+
+    def guardar_materiales(self, id_interno: int, cv_path: str, carta: str, auditoria: str) -> None:
+        self._ejecutar(
+            "INSERT INTO materials (job_id, cv_path, carta, auditoria) VALUES (?,?,?,?)",
+            (id_interno, cv_path, carta, auditoria),
+        )
+
+    def listar_por_estado(self, estado: str) -> list[dict]:
+        with closing(self._conn()) as c:
+            filas = c.execute("SELECT * FROM jobs WHERE estado = ? ORDER BY id", (estado,))
+            return [dict(f) for f in filas]
+
+    def actualizar_puntaje(self, id_interno: int, estado: str, razon: str,
+                           puntaje: int | None = None, detalle: str | None = None) -> None:
+        """Guarda el resultado de gates/puntaje y mueve la oferta de estado."""
+        self._ejecutar(
+            "UPDATE jobs SET estado = ?, razon = ?, puntaje = ?, puntaje_detalle = ? WHERE id = ?",
+            (estado, razon, puntaje, detalle, id_interno),
+        )
 
     def registrar_evento(self, tipo: str, detalle: str = "", portal: str | None = None) -> None:
         self._ejecutar("INSERT INTO events (portal, tipo, detalle) VALUES (?,?,?)",

@@ -15,7 +15,9 @@ from sources.computrabajo import (
 )
 
 FIXTURES = Path(__file__).parent / "fixtures" / "computrabajo"
-ID_DETALLE = "88B4B62DB7E216FC61373E686DCF3405"
+ID_DETALLE = "88B4B62DB7E216FC61373E686DCF3405"  # panel dentro de la página de resultados
+ID_COCA = "B6E0AFF7F7224B1D61373E686DCF3405"  # páginas independientes de la oferta
+ID_KONECTA = "BF0572D41BFA2A9A61373E686DCF3405"
 
 
 @pytest.fixture(scope="module")
@@ -28,12 +30,27 @@ def html_detalle() -> str:
     return (FIXTURES / "detalle_88B4B62D.html").read_text(encoding="utf-8")
 
 
+def leer(nombre: str) -> str:
+    return (FIXTURES / nombre).read_text(encoding="utf-8")
+
+
+def tarjeta_de(html_resultados: str, job_id: str) -> JobCard:
+    return next(t for t in parsear_resultados(html_resultados) if t.job_id == job_id)
+
+
 def fuente_con_fixtures(html_resultados, html_detalle) -> ComputrabajoSource:
+    paginas = {
+        ID_DETALLE: html_detalle,
+        ID_COCA: leer("pagina_B6E0AFF7.html"),
+        ID_KONECTA: leer("pagina_BF0572D4.html"),
+    }
+
     def obtener(url: str) -> str:
         if "trabajo-de-analista-de-datos" in url and "oferta" not in url:
             return html_resultados
-        if ID_DETALLE in url:
-            return html_detalle
+        for identificador, html in paginas.items():
+            if identificador in url:
+                return html
         raise OSError("sin fixture para esta URL")
 
     return ComputrabajoSource(obtener)
@@ -56,6 +73,13 @@ def test_parsea_las_20_tarjetas(html_resultados):
     assert all(t.url.startswith("https://mx.computrabajo.com/ofertas-de-trabajo/") for t in tarjetas)
     assert all("#" not in t.url for t in tarjetas)  # sin rastreo
     assert all(t.ubicacion and t.publicada_texto for t in tarjetas)
+
+
+def test_ubicacion_nunca_es_la_calificacion_de_la_empresa(html_resultados):
+    tarjetas = parsear_resultados(html_resultados)
+    assert all("México" in t.ubicacion for t in tarjetas)  # alcaldía, Ciudad de México DF
+    ntt = next(t for t in tarjetas if "NTT" in t.empresa)
+    assert ntt.ubicacion == "Cuauhtémoc, Ciudad de México DF"
 
 
 def test_primera_tarjeta_exacta(html_resultados):
@@ -94,6 +118,39 @@ def test_detalle_no_incluye_botones_ni_ruido(html_resultados, html_detalle):
     tarjeta = parsear_resultados(html_resultados)[0]
     descripcion = parsear_detalle(html_detalle, tarjeta).descripcion
     assert "Postularme" not in descripcion and "Denunciar" not in descripcion
+
+
+# --- detalle en la página independiente de la oferta (JSON-LD) -----------
+def test_pagina_independiente_coca_cola(html_resultados):
+    oferta = parsear_detalle(leer("pagina_B6E0AFF7.html"), tarjeta_de(html_resultados, ID_COCA))
+    assert oferta.salario_mxn_mensual == 17000
+    assert oferta.publicada is not None and oferta.publicada.date().isoformat() == "2026-11-28"
+    assert oferta.modalidad is None  # la página no la informa: no se adivina
+    assert oferta.externa is False
+    assert "Licenciatura Concluida" in oferta.descripcion
+    assert "<br" not in oferta.descripcion and "\n" in oferta.descripcion
+
+
+def test_pagina_independiente_konecta_sin_contacto_personal(html_resultados):
+    oferta = parsear_detalle(leer("pagina_BF0572D4.html"), tarjeta_de(html_resultados, ID_KONECTA))
+    assert oferta.salario_mxn_mensual == 24999
+    assert "SQL" in oferta.descripcion and "2 años de experiencia" in oferta.descripcion
+
+
+def test_json_ld_roto_o_sin_empleo_es_selector_roto(html_resultados):
+    tarjeta = tarjeta_de(html_resultados, ID_COCA)
+    for html in (
+        '<script type="application/ld+json">{no es json</script>',
+        '<script type="application/ld+json">{"@graph": [{"@type": "WebPage"}]}</script>',
+    ):
+        with pytest.raises(SelectorRoto):
+            parsear_detalle(html, tarjeta)
+
+
+def test_salario_no_mensual_en_json_ld_queda_vacio(html_resultados):
+    html = leer("pagina_B6E0AFF7.html").replace('"unitText": "MONTH"', '"unitText": "YEAR"')
+    oferta = parsear_detalle(html, tarjeta_de(html_resultados, ID_COCA))
+    assert oferta.salario_mxn_mensual is None
 
 
 # --- selectores rotos -----------------------------------------------------
@@ -138,12 +195,16 @@ def test_scan_only_produce_la_tabla_correcta(html_resultados, html_detalle):
     fuente = fuente_con_fixtures(html_resultados, html_detalle)
     resumen = ejecutar_scan_only(fuente, Query(texto="analista de datos"), db)
     assert resumen.encontradas == 20
-    assert resumen.nuevas == 1 and resumen.errores == 19  # solo hay fixture de 1 detalle
+    assert resumen.nuevas == 3 and resumen.errores == 17  # solo hay fixture de 3 detalles
     assert resumen.portal_detenido is False
     filas = db.listar("jobs")
-    assert len(filas) == 1
-    fila = filas[0]
-    assert fila["portal"] == "computrabajo" and fila["job_id"] == ID_DETALLE
+    assert len(filas) == 3
+    assert {f["job_id"] for f in filas} == {ID_DETALLE, ID_COCA, ID_KONECTA}
+    por_id = {f["job_id"]: f for f in filas}
+    assert por_id[ID_COCA]["salario_mxn_mensual"] == 17000 and por_id[ID_COCA]["modalidad"] is None
+    assert por_id[ID_KONECTA]["salario_mxn_mensual"] == 24999
+    fila = por_id[ID_DETALLE]
+    assert fila["portal"] == "computrabajo"
     assert fila["titulo"] == "Analista Sistemas Base de Datos"
     assert fila["salario_mxn_mensual"] == 20000 and fila["modalidad"] == "presencial"
     assert fila["estado"] == "nueva" and "base de datos central" in fila["descripcion"]
@@ -155,8 +216,8 @@ def test_segunda_corrida_no_duplica(html_resultados, html_detalle):
     fuente = fuente_con_fixtures(html_resultados, html_detalle)
     ejecutar_scan_only(fuente, Query(texto="analista de datos"), db)
     otra = ejecutar_scan_only(fuente, Query(texto="analista de datos"), db)
-    assert otra.nuevas == 0 and otra.duplicadas == 1
-    assert len(db.listar("jobs")) == 1
+    assert otra.nuevas == 0 and otra.duplicadas == 3
+    assert len(db.listar("jobs")) == 3
 
 
 def test_selector_roto_detiene_el_portal_y_crea_alerta():
