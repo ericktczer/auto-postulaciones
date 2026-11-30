@@ -10,3 +10,6 @@ __pycache__/
 chrome_profile/
 !.env.example
 data/
+# HTML crudo guardado desde el navegador (incluye datos de sesión): nunca a git
+browser/*.html
+browser/*_files/

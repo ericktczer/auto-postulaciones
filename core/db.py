@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from core.models import JobCard, dedupe_hash, dedupe_key
+from core.models import JobCard, JobPosting, dedupe_hash, dedupe_key
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     url TEXT NOT NULL,
     ubicacion TEXT,
     descripcion TEXT DEFAULT '',
+    salario_mxn_mensual INTEGER,
+    modalidad TEXT,
+    publicada_texto TEXT,
     puntaje INTEGER,
     razon TEXT,
     estado TEXT NOT NULL DEFAULT 'nueva',
@@ -85,17 +88,31 @@ class DB:
         c.execute("PRAGMA foreign_keys = ON")
         return c
 
-    def insertar_job(self, card: JobCard, descripcion: str = "") -> bool:
-        """True si es nueva; False si ya existía (por id de portal o por título+empresa)."""
+    def existe(self, card: JobCard) -> bool:
+        """True si la oferta ya está guardada (por id de portal o por título+empresa)."""
         h = dedupe_hash(card.titulo, card.empresa)
         with closing(self._conn()) as c:
-            if c.execute("SELECT 1 FROM jobs WHERE dedupe_hash = ?", (h,)).fetchone():
-                return False
+            fila = c.execute(
+                "SELECT 1 FROM jobs WHERE dedupe_key = ? OR dedupe_hash = ?",
+                (dedupe_key(card.portal, card.job_id), h),
+            ).fetchone()
+        return fila is not None
+
+    def insertar_job(self, card: JobCard, descripcion: str = "") -> bool:
+        """True si es nueva; False si ya existía. Acepta JobCard o JobPosting."""
+        if self.existe(card):
+            return False
+        posting = card if isinstance(card, JobPosting) else None
+        with closing(self._conn()) as c:
             cur = c.execute(
                 "INSERT OR IGNORE INTO jobs (dedupe_key, dedupe_hash, portal, job_id, titulo,"
-                " empresa, url, ubicacion, descripcion) VALUES (?,?,?,?,?,?,?,?,?)",
-                (dedupe_key(card.portal, card.job_id), h, card.portal, card.job_id,
-                 card.titulo, card.empresa, card.url, card.ubicacion, descripcion),
+                " empresa, url, ubicacion, descripcion, salario_mxn_mensual, modalidad,"
+                " publicada_texto) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (dedupe_key(card.portal, card.job_id), dedupe_hash(card.titulo, card.empresa),
+                 card.portal, card.job_id, card.titulo, card.empresa, card.url, card.ubicacion,
+                 descripcion or (posting.descripcion if posting else ""),
+                 posting.salario_mxn_mensual if posting else None,
+                 posting.modalidad if posting else None, card.publicada_texto),
             )
             c.commit()
             return cur.rowcount == 1

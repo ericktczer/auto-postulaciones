@@ -22,6 +22,7 @@ class JobCard(BaseModel):
     empresa: str
     url: str
     ubicacion: str | None = None
+    publicada_texto: str | None = None  # tal como lo muestra el portal ("Hace 2 días")
 
 
 class JobPosting(JobCard):

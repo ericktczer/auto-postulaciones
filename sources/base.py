@@ -28,3 +28,15 @@ def registrar(cls: type) -> type:
 
 def adaptadores() -> dict[str, type]:
     return dict(_REGISTRO)
+
+
+class ErrorDeFuente(Exception):
+    """Fallo al leer un portal."""
+
+
+class ErrorDeLectura(ErrorDeFuente):
+    """Una página concreta no se pudo obtener; se puede seguir con las demás."""
+
+
+class SelectorRoto(ErrorDeFuente):
+    """El HTML ya no tiene la estructura esperada: se detiene el portal."""

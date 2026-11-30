@@ -2,3 +2,5 @@ flask
 pydantic
 pyyaml
 pytest
+beautifulsoup4
+lxml
