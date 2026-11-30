@@ -19,6 +19,8 @@ Indeed, Computrabajo, OCC y LinkedIn prohíben o restringen la automatización e
 
 **Fase 4 (materiales) completa, probada con modelos simulados:** `docs_gen/` genera CV y carta por oferta (DOCX) con auditoría factual en dos capas: un revisor LLM que no ve la oferta y una capa de código que elimina cifras y nombres propios que el perfil no respalda. Falla cerrado. Los archivos van a `data/materiales/` (ignorado por git; contiene tus datos).
 
+**Fase 5 (postulación) — motor, parsers y salvaguardas completos; controladores Selenium pendientes:** `sources/postulacion.py` (motor agnóstico del portal), `ai/formularios.py` (reglas + Claude; nunca marca casillas, nunca responde datos sensibles, nunca se autodeclara nivel máximo), `sources/computrabajo_kq.py` (preguntas de selección; ignora el `score` de las opciones), `sources/occ.py` (lectura de OCC y modal de nivel de conocimientos), `browser/bloqueos.py`, `core/postulacion.py` (modos, límite diario, pausas, una sola sesión, nunca repite una postulación). En Computrabajo y OCC pulsar «Postularme» puede enviar al instante, así que su `dry_run` es un ensayo limitado (no pulsa) y un envío real exige **confirmación humana** además de `POSTULA_CONFIRMO_ENVIO_REAL=1`.
+
 ## Uso
 
 ```powershell

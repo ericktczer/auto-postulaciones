@@ -71,6 +71,11 @@ def crear_app(settings: Settings | None = None, db: DB | None = None) -> Flask:
         return render_template("perfil.html", activa="perfil", texto=texto,
                                errores=errores, guardado=guardado)
 
+    @app.post("/alertas/<int:id_alerta>/resolver")
+    def resolver_alerta(id_alerta: int):
+        base.resolver_alerta(id_alerta)
+        return redirect(url_for("tabla", pestana="alertas"))
+
     @app.get("/<pestana>")
     def tabla(pestana: str):
         if pestana not in PESTANAS:
@@ -83,6 +88,7 @@ def crear_app(settings: Settings | None = None, db: DB | None = None) -> Flask:
                 "Modo": config.modo.value,
                 "Umbral de envío automático": config.umbral_auto,
                 "Modelo de Claude": config.modelo_claude,
+                "Envío real confirmado": "sí" if config.confirmo_envio_real else "no (auto se ejecuta como dry_run)",
                 "ANTHROPIC_API_KEY definida": "sí" if config.api_key_configurada else "no",
                 "Límites diarios": ", ".join(f"{k}: {v}" for k, v in config.limites_diarios.items()),
             }

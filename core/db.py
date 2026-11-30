@@ -110,13 +110,14 @@ class DB:
             cur = c.execute(
                 "INSERT OR IGNORE INTO jobs (dedupe_key, dedupe_hash, portal, job_id, titulo,"
                 " empresa, url, ubicacion, descripcion, salario_mxn_mensual, modalidad,"
-                " publicada_texto, publicada) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " publicada_texto, publicada, estado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (dedupe_key(card.portal, card.job_id), dedupe_hash(card.titulo, card.empresa),
                  card.portal, card.job_id, card.titulo, card.empresa, card.url, card.ubicacion,
                  descripcion or (posting.descripcion if posting else ""),
                  posting.salario_mxn_mensual if posting else None,
                  posting.modalidad if posting else None, card.publicada_texto,
-                 posting.publicada.isoformat() if posting and posting.publicada else None),
+                 posting.publicada.isoformat() if posting and posting.publicada else None,
+                 "ya_postulada" if card.ya_postulada else "nueva"),
             )
             c.commit()
             return cur.rowcount == 1
@@ -129,6 +130,43 @@ class DB:
             "INSERT INTO materials (job_id, cv_path, carta, auditoria) VALUES (?,?,?,?)",
             (id_interno, cv_path, carta, auditoria),
         )
+
+    def registrar_postulacion(self, id_interno: int, modo: str, estado: str,
+                              motivo: str = "", captura: str | None = None) -> None:
+        self._ejecutar(
+            "INSERT INTO applications (job_id, modo, estado, motivo, captura) VALUES (?,?,?,?,?)",
+            (id_interno, modo, estado, motivo, captura),
+        )
+
+    def intentos_de_hoy(self, portal: str) -> int:
+        """Postulaciones (reales o ensayos) del día para un portal: cuentan contra su límite diario."""
+        with closing(self._conn()) as c:
+            fila = c.execute(
+                "SELECT COUNT(*) AS n FROM applications a JOIN jobs j ON j.id = a.job_id"
+                " WHERE j.portal = ? AND date(a.creada, 'localtime') = date('now', 'localtime')"
+                " AND a.estado IN ('enviada', 'dry_run')",
+                (portal,),
+            ).fetchone()
+        return int(fila["n"])
+
+    def portal_detenido(self, portal: str) -> bool:
+        """Un portal con alerta de bloqueo o selector roto sin resolver no se vuelve a tocar."""
+        with closing(self._conn()) as c:
+            fila = c.execute(
+                "SELECT 1 FROM alerts WHERE portal = ? AND resuelta = 0"
+                " AND tipo IN ('captcha', 'selector_roto') LIMIT 1",
+                (portal,),
+            ).fetchone()
+        return fila is not None
+
+    def resolver_alerta(self, id_alerta: int) -> None:
+        """Marca una alerta como atendida; si era la que detenía un portal, éste se puede reanudar."""
+        self._ejecutar("UPDATE alerts SET resuelta = 1 WHERE id = ?", (id_alerta,))
+
+    def materiales_de(self, id_interno: int) -> dict | None:
+        with closing(self._conn()) as c:
+            fila = c.execute("SELECT * FROM materials WHERE job_id = ? ORDER BY id DESC LIMIT 1", (id_interno,)).fetchone()
+        return dict(fila) if fila else None
 
     def listar_por_estado(self, estado: str) -> list[dict]:
         with closing(self._conn()) as c:

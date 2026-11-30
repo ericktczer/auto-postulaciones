@@ -5,9 +5,9 @@
 <table>{% for clave, valor in extra.items() %}<tr><th>{{ clave }}</th><td>{{ valor }}</td></tr>{% endfor %}</table>
 {% elif filas %}
 <table>
-  <tr>{% for columna in filas[0].keys() if columna not in ('descripcion', 'puntaje_detalle') %}<th>{{ columna }}</th>{% endfor %}</tr>
+  <tr>{% for columna in filas[0].keys() if columna not in ('descripcion', 'puntaje_detalle') %}<th>{{ columna }}</th>{% endfor %}{% if activa == 'alertas' %}<th></th>{% endif %}</tr>
   {% for fila in filas %}
-  <tr>{% for columna, valor in fila.items() if columna not in ('descripcion', 'puntaje_detalle') %}<td>{{ valor }}</td>{% endfor %}</tr>
+  <tr>{% for columna, valor in fila.items() if columna not in ('descripcion', 'puntaje_detalle') %}<td>{{ valor }}</td>{% endfor %}{% if activa == 'alertas' %}<td>{% if not fila['resuelta'] %}<form method="post" action="{{ url_for('resolver_alerta', id_alerta=fila['id']) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button type="submit">Resolver</button></form>{% endif %}</td>{% endif %}</tr>
   {% endfor %}
 </table>
 {% else %}

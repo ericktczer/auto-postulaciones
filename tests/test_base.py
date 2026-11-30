@@ -140,7 +140,7 @@ def test_jobsource_protocolo_y_registro():
         def scan(self, card: JobCard) -> JobPosting:
             return JobPosting(**card.model_dump())
 
-        def apply(self, posting: JobPosting, materials: Materials) -> ApplyResult:
+        def apply(self, posting: JobPosting, materials: Materials, dry_run: bool = True) -> ApplyResult:
             return ApplyResult(enviado=False, motivo="dry_run")
 
     fuente = adaptadores()["falso"]()
@@ -216,3 +216,20 @@ def test_html_se_escapa(cliente):
     token = csrf_de(c)
     r = c.post("/perfil", data={"yaml": "<script>alert(1)</script>", "csrf": token})
     assert "<script>alert(1)</script>" not in r.get_data(as_text=True)
+
+
+def test_resolver_alerta_desde_el_panel_reanuda_el_portal(tmp_path):
+    db = DB(":memory:")
+    db.crear_alerta("captcha", "occ detenido", portal="occ")
+    app = crear_app(Settings(perfil_path=tmp_path / "p.yaml"), db)
+    app.config["TESTING"] = True
+    c = app.test_client()
+    assert db.portal_detenido("occ")
+    html = c.get("/alertas").get_data(as_text=True)
+    assert "Resolver" in html
+    token = re.search(r'name="csrf" value="([0-9a-f]+)"', html).group(1)
+    assert c.post("/alertas/1/resolver").status_code == 400  # sin CSRF
+    assert db.portal_detenido("occ")
+    assert c.post("/alertas/1/resolver", data={"csrf": token}).status_code == 302
+    assert not db.portal_detenido("occ")
+    assert "Resolver" not in c.get("/alertas").get_data(as_text=True)  # ya resuelta

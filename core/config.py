@@ -29,6 +29,14 @@ class Settings:
     umbral_auto: int = 75
     umbral_materiales: int = 60  # puntaje mínimo para gastar llamadas en CV y carta
     materiales_dir: Path = RAIZ / "data" / "materiales"
+    # Envío real: además de `modo=auto` exige esta confirmación explícita (POSTULA_CONFIRMO_ENVIO_REAL=1).
+    confirmo_envio_real: bool = False
+    umbral_confianza_formulario: float = 0.75
+    pausa_entre_postulaciones_s: tuple[float, float] = (20.0, 60.0)
+    max_errores_seguidos: int = 3
+    capturas_dir: Path = RAIZ / "screenshots"
+    chrome_profile_dir: Path = RAIZ / "chrome_profile"
+    lock_path: Path = RAIZ / "data" / "sesion.lock"
     host: str = "127.0.0.1"
     port: int = 5000
     limites_diarios: dict[str, int] = field(default_factory=lambda: dict(LIMITES_DIARIOS_DEFECTO))
@@ -50,4 +58,5 @@ def cargar_settings(env: dict[str, str] | None = None) -> Settings:
         umbral_auto=int(e.get("POSTULA_UMBRAL", Settings.umbral_auto)),
         umbral_materiales=int(e.get("POSTULA_UMBRAL_MATERIALES", Settings.umbral_materiales)),
         port=int(e.get("POSTULA_PORT", Settings.port)),
+        confirmo_envio_real=e.get("POSTULA_CONFIRMO_ENVIO_REAL") == "1",
     )

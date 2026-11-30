@@ -23,6 +23,7 @@ class JobCard(BaseModel):
     url: str
     ubicacion: str | None = None
     publicada_texto: str | None = None  # tal como lo muestra el portal ("Hace 2 días")
+    ya_postulada: bool = False  # el portal ya la marca como postulada en tu cuenta: nunca se repite
 
 
 class JobPosting(JobCard):
@@ -40,9 +41,12 @@ class Materials(BaseModel):
 
 
 class ApplyResult(BaseModel):
+    """`estado`: enviada | dry_run | error. Pausas y bloqueos se señalan con excepciones."""
+
     enviado: bool
     motivo: str
     captura: str | None = None
+    estado: str = "error"
 
 
 def _norm(s: str) -> str:
